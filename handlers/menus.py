@@ -10,11 +10,14 @@ from database import (
     completed_ids,
     complete_lesson,
     add_xp,
-    save_quiz,
+    save_quiz_once,
     leaderboard,
 )
+
 from courses.content import COURSES
+
 from handlers.ui import main_menu, back_menu, progress_bar
+
 from core.tools import (
     caesar,
     sha256_text,
@@ -27,45 +30,238 @@ from core.tools import (
 logger = logging.getLogger(__name__)
 
 
-# ==============================
-# QUIZZES
-# ==============================
+# ==========================================
+# QUIZ DATABASE
+# ==========================================
 
 QUIZZES = {
-    "crypto": [
-        (
-            "کدام گزینه رمزنگاری نیست؟",
-            ["AES", "Base64", "RSA"],
-            1,
-            "Base64 فقط کدگذاری است و محرمانگی ایجاد نمی‌کند.",
-        ),
-        (
-            "خروجی SHA-256 چه ویژگی‌ای دارد؟",
-            ["طول ثابت", "همیشه قابل بازگشت", "نیازمند کلید خصوصی"],
-            0,
-            "SHA-256 خروجی با طول ثابت تولید می‌کند.",
-        ),
-    ],
-    "network": [
-        (
-            "کدام پروتکل اتصال‌گراست؟",
-            ["UDP", "TCP", "DNS"],
-            1,
-            "TCP اتصال‌گراست؛ UDP اتصال‌گرا نیست.",
-        ),
-    ],
+
+    "crypto": {
+        "title": "رمزنگاری و امنیت اطلاعات",
+        "questions": [
+
+            {
+                "question": "هدف اصلی رمزنگاری چیست؟",
+                "options": [
+                    "افزایش سرعت اینترنت",
+                    "حفظ محرمانگی اطلاعات",
+                    "حذف فایل‌ها",
+                    "افزایش حافظه"
+                ],
+                "answer": 1,
+                "explanation": "رمزنگاری برای محافظت از محرمانگی اطلاعات استفاده می‌شود."
+            },
+
+            {
+                "question": "کدام الگوریتم رمزنگاری متقارن است؟",
+                "options": ["RSA", "AES", "ECC", "DSA"],
+                "answer": 1,
+                "explanation": "AES از یک کلید مشترک برای رمزگذاری و رمزگشایی استفاده می‌کند."
+            },
+
+            {
+                "question": "Base64 چیست؟",
+                "options": [
+                    "رمزنگاری پیشرفته",
+                    "تابع هش",
+                    "روش کدگذاری",
+                    "فایروال"
+                ],
+                "answer": 2,
+                "explanation": "Base64 فقط داده را به قالب متنی تبدیل می‌کند و امنیت رمزنگاری ندارد."
+            },
+
+            {
+                "question": "ویژگی مهم SHA-256 چیست؟",
+                "options": [
+                    "خروجی با طول ثابت",
+                    "قابلیت رمزگشایی",
+                    "نیاز به کلید خصوصی",
+                    "فشرده‌سازی فایل"
+                ],
+                "answer": 0,
+                "explanation": "SHA-256 یک تابع هش است و خروجی آن ۲۵۶ بیت طول دارد."
+            },
+
+            {
+                "question": "در رمزنگاری نامتقارن از چه چیزی استفاده می‌شود؟",
+                "options": [
+                    "فقط یک کلید مشترک",
+                    "کلید عمومی و خصوصی",
+                    "بدون کلید",
+                    "فقط رمز عبور"
+                ],
+                "answer": 1,
+                "explanation": "در رمزنگاری نامتقارن یک جفت کلید عمومی و خصوصی وجود دارد."
+            }
+        ]
+    },
+
+    "reverse": {
+        "title": "مهندسی معکوس",
+        "questions": [
+
+            {
+                "question": "هدف مهندسی معکوس نرم‌افزار چیست؟",
+                "options": [
+                    "فهم ساختار و رفتار برنامه",
+                    "افزایش سرعت اینترنت",
+                    "حذف سیستم‌عامل",
+                    "ساخت حساب کاربری"
+                ],
+                "answer": 0,
+                "explanation": "مهندسی معکوس به بررسی ساختار و رفتار یک نرم‌افزار کمک می‌کند."
+            },
+
+            {
+                "question": "فایل اجرایی ویندوز معمولاً چه پسوندی دارد؟",
+                "options": [".jpg", ".mp3", ".exe", ".txt"],
+                "answer": 2,
+                "explanation": "پسوند EXE معمولاً برای فایل‌های اجرایی ویندوز استفاده می‌شود."
+            },
+
+            {
+                "question": "Disassembler چه کاری انجام می‌دهد؟",
+                "options": [
+                    "نمایش کد اسمبلی از دستورهای ماشین",
+                    "تغییر IP",
+                    "ساخت رمز عبور",
+                    "حذف ویروس"
+                ],
+                "answer": 0,
+                "explanation": "Disassembler دستورهای ماشین را به نمایش اسمبلی تبدیل می‌کند."
+            },
+
+            {
+                "question": "Static Analysis چیست؟",
+                "options": [
+                    "بررسی برنامه بدون اجرای آن",
+                    "اجرای برنامه روی اینترنت",
+                    "حذف فایل‌ها",
+                    "تغییر شبکه"
+                ],
+                "answer": 0,
+                "explanation": "تحلیل ایستا بدون اجرای برنامه، ساختار و کد آن را بررسی می‌کند."
+            }
+        ]
+    },
+
+    "forensics": {
+        "title": "جرم‌شناسی دیجیتال",
+        "questions": [
+
+            {
+                "question": "هدف اصلی Digital Forensics چیست؟",
+                "options": [
+                    "بررسی شواهد دیجیتال",
+                    "افزایش سرعت پردازنده",
+                    "ساخت بازی",
+                    "تغییر رمز وای‌فای"
+                ],
+                "answer": 0,
+                "explanation": "جرم‌شناسی دیجیتال برای جمع‌آوری و تحلیل شواهد دیجیتال استفاده می‌شود."
+            },
+
+            {
+                "question": "Hash در بررسی شواهد چه کاربردی دارد؟",
+                "options": [
+                    "تغییر محتوای فایل",
+                    "بررسی یکپارچگی فایل",
+                    "افزایش حجم فایل",
+                    "اجرای فایل"
+                ],
+                "answer": 1,
+                "explanation": "هش می‌تواند برای بررسی تغییر نکردن محتوای فایل استفاده شود."
+            },
+
+            {
+                "question": "Metadata چیست؟",
+                "options": [
+                    "اطلاعات درباره اطلاعات",
+                    "نوعی ویروس",
+                    "یک سیستم‌عامل",
+                    "رمز عبور شبکه"
+                ],
+                "answer": 0,
+                "explanation": "فراداده شامل اطلاعاتی درباره فایل مانند زمان ایجاد و نوع آن است."
+            },
+
+            {
+                "question": "Chain of Custody به چه معناست؟",
+                "options": [
+                    "زنجیره نگهداری و ثبت جابه‌جایی شواهد",
+                    "رمزگذاری شبکه",
+                    "ساخت فایل اجرایی",
+                    "افزایش سرعت سیستم"
+                ],
+                "answer": 0,
+                "explanation": "این فرایند مشخص می‌کند شواهد چگونه جمع‌آوری، نگهداری و منتقل شده‌اند."
+            }
+        ]
+    },
+
+    "network": {
+        "title": "امنیت شبکه",
+        "questions": [
+
+            {
+                "question": "کدام پروتکل اتصال‌گرا است؟",
+                "options": ["UDP", "TCP", "DNS", "ICMP"],
+                "answer": 1,
+                "explanation": "TCP قبل از انتقال داده ارتباط ایجاد می‌کند."
+            },
+
+            {
+                "question": "DNS چه کاری انجام می‌دهد؟",
+                "options": [
+                    "تبدیل نام دامنه به IP",
+                    "رمزگذاری فایل",
+                    "حذف بدافزار",
+                    "ساخت رمز عبور"
+                ],
+                "answer": 0,
+                "explanation": "DNS نام دامنه را به آدرس IP مربوط به آن تبدیل می‌کند."
+            },
+
+            {
+                "question": "فایروال چه وظیفه‌ای دارد؟",
+                "options": [
+                    "کنترل ترافیک شبکه",
+                    "افزایش حافظه",
+                    "ساخت وب‌سایت",
+                    "تغییر زبان سیستم"
+                ],
+                "answer": 0,
+                "explanation": "فایروال ترافیک ورودی و خروجی را بر اساس قوانین کنترل می‌کند."
+            },
+
+            {
+                "question": "پورت پیش‌فرض HTTPS چیست؟",
+                "options": ["21", "22", "80", "443"],
+                "answer": 3,
+                "explanation": "HTTPS به طور پیش‌فرض از پورت 443 استفاده می‌کند."
+            },
+
+            {
+                "question": "کدام مورد برای مشاهده آدرس IP سیستم استفاده می‌شود؟",
+                "options": ["ipconfig", "mkdir", "del", "copy"],
+                "answer": 0,
+                "explanation": "در ویندوز دستور ipconfig اطلاعات پیکربندی شبکه را نمایش می‌دهد."
+            }
+        ]
+    }
 }
 
 
-# ==============================
+# ==========================================
 # HELPERS
-# ==============================
+# ==========================================
 
 async def edit(query, text, markup=None):
     await query.edit_message_text(
-        text,
+        text=text,
         reply_markup=markup,
-        parse_mode="HTML",
+        parse_mode="HTML"
     )
 
 
@@ -73,25 +269,139 @@ def safe(value):
     return html.escape(str(value))
 
 
-def quiz_reward_available(user_id, topic):
-    """Check whether this user has already received XP for this quiz."""
-    with connect() as db:
-        result = db.execute(
-            """
-            SELECT 1
-            FROM quiz_results
-            WHERE user_id = ? AND topic = ?
-            LIMIT 1
-            """,
-            (user_id, topic),
-        ).fetchone()
-
-    return result is None
+def course_title(course_id):
+    course = QUIZZES.get(course_id)
+    return course["title"] if course else course_id
 
 
-# ==============================
-# CALLBACK ROUTER
-# ==============================
+def get_course_progress(user_id, course_id):
+    done = completed_ids(user_id)
+    lessons = COURSES.get(course_id, {}).get("lessons", [])
+
+    if not lessons:
+        return 0, 0
+
+    count = sum(
+        1 for lesson in lessons
+        if lesson[0] in done
+    )
+
+    return count, len(lessons)
+
+
+# ==========================================
+# QUIZ SYSTEM
+# ==========================================
+
+async def send_question(query, context):
+
+    quiz = context.user_data.get("quiz")
+
+    if not quiz:
+        await edit(query, "❌ آزمونی فعال نیست.")
+        return
+
+    topic = quiz["topic"]
+    index = quiz["index"]
+
+    questions = QUIZZES[topic]["questions"]
+
+    if index >= len(questions):
+        await finish_quiz(query, context)
+        return
+
+    question = questions[index]
+
+    keyboard = []
+
+    for i, option in enumerate(question["options"]):
+        keyboard.append([
+            InlineKeyboardButton(
+                f"{chr(65+i)}) {option}",
+                callback_data=f"answer:{index}:{i}"
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton("❌ لغو آزمون", callback_data="quiz_cancel")
+    ])
+
+    text = (
+        "🎓 <b>CYBER GUARD PRO | QUIZ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"📚 {safe(course_title(topic))}\n"
+        f"❓ سؤال {index + 1} از {len(questions)}\n\n"
+        f"<b>{safe(question['question'])}</b>\n\n"
+        "یکی از گزینه‌ها را انتخاب کن."
+    )
+
+    await edit(
+        query,
+        text,
+        InlineKeyboardMarkup(keyboard)
+    )
+
+
+async def finish_quiz(query, context):
+
+    quiz = context.user_data.get("quiz")
+
+    if not quiz:
+        await edit(query, "❌ آزمون پیدا نشد.")
+        return
+
+    topic = quiz["topic"]
+    score = quiz["score"]
+    total = len(QUIZZES[topic]["questions"])
+
+    first_attempt = save_quiz_once(
+        query.from_user.id,
+        topic,
+        score,
+        total
+    )
+
+    percentage = round((score / total) * 100) if total else 0
+
+    if first_attempt:
+        reward = score * 10
+        reward_text = f"⭐ {reward} XP دریافت کردی."
+    else:
+        reward_text = "ℹ️ جایزه این آزمون قبلاً دریافت شده است."
+
+    if percentage >= 80:
+        status = "🏆 عالی! تسلط بسیار خوبی داری."
+    elif percentage >= 60:
+        status = "🟢 خوب بود؛ کمی بیشتر تمرین کن."
+    elif percentage >= 40:
+        status = "🟡 قابل قبول؛ مرور درس‌ها پیشنهاد می‌شود."
+    else:
+        status = "🔴 نیاز به تمرین بیشتر داری."
+
+    context.user_data.pop("quiz", None)
+
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🎓 بازگشت به دوره‌ها", callback_data="academy")],
+        [InlineKeyboardButton("🏠 منوی اصلی", callback_data="home")]
+    ])
+
+    text = (
+        "📊 <b>نتیجه آزمون</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"📚 دوره: {safe(course_title(topic))}\n"
+        f"✅ پاسخ صحیح: {score} از {total}\n"
+        f"📈 درصد: {percentage}%\n\n"
+        f"{status}\n\n"
+        f"{reward_text}\n\n"
+        "⚡ LEARN • ANALYZE • DEFEND"
+    )
+
+    await edit(query, text, keyboard)
+
+
+# ==========================================
+# MAIN CALLBACK ROUTER
+# ==========================================
 
 async def callback_router(update, context):
 
@@ -104,690 +414,470 @@ async def callback_router(update, context):
     # HOME
     if data == "home":
 
-        context.user_data.pop("lab", None)
         context.user_data.pop("quiz", None)
-        context.user_data.pop("await_ai", None)
+        context.user_data.pop("lab", None)
 
-        await edit(
-            query,
+        user = get_user(uid)
+        xp = user["xp"] if user else 0
+
+        text = (
             "🔴 <b>CYBER GUARD PRO</b>\n"
+            "🛡️ SECURITY OPERATIONS CENTER\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "🔓 ACCESS GRANTED\n\n"
+            f"👋 سلام {safe(query.from_user.first_name or 'کاربر')}!\n"
+            "به محیط تخصصی امنیت سایبری خوش آمدید.\n\n"
+            "🚀 یادگیری، تحلیل و تمرین امنیت سایبری\n\n"
+            "🎓 آموزش تخصصی\n"
+            "🧪 آزمایشگاه آموزشی\n"
+            "🔐 رمزنگاری و تحلیل امنیتی\n"
+            "🛡️ تمرین‌های دفاع سایبری\n"
+            "📊 پیشرفت و ارتقای مهارت‌ها\n\n"
             "━━━━━━━━━━━━━━━━━━\n"
-            "⚡ مرکز آموزش و تحلیل امنیت سایبری\n\n"
-            "LEARN • ANALYZE • DEFEND",
-            main_menu(),
+            f"⭐ امتیاز فعلی: {xp}\n\n"
+            "⚡ LEARN • ANALYZE • DEFEND"
         )
 
-    # ACADEMY
-    elif data == "academy":
+        await edit(query, text, main_menu())
+        return
 
-        rows = []
+    # ACADEMY
+    if data == "academy":
+
+        keyboard = []
 
         for cid, course in COURSES.items():
-            rows.append([
+            title = course.get("title", cid)
+            keyboard.append([
                 InlineKeyboardButton(
-                    f"📘 {course['title']}",
-                    callback_data=f"course:{cid}",
+                    title,
+                    callback_data=f"course:{cid}"
                 )
             ])
 
-        rows.append([
-            InlineKeyboardButton(
-                "⬅️ منوی اصلی",
-                callback_data="home",
-            )
+        keyboard.append([
+            InlineKeyboardButton("🔙 بازگشت", callback_data="home")
         ])
 
         await edit(
             query,
-            "🎓 <b>آکادمی Cyber Guard Pro</b>\n\n"
-            "یک مسیر آموزشی را انتخاب کن:",
-            InlineKeyboardMarkup(rows),
+            "🎓 <b>آکادمی امنیت سایبری</b>\n\n"
+            "یک دوره را برای یادگیری انتخاب کن:",
+            InlineKeyboardMarkup(keyboard)
         )
+        return
 
     # COURSE
-    elif data.startswith("course:"):
+    if data.startswith("course:"):
 
         cid = data.split(":", 1)[1]
-        course = COURSES.get(cid)
 
-        if not course:
-            await edit(query, "این دوره پیدا نشد.", back_menu())
+        if cid not in COURSES:
+            await edit(query, "❌ دوره پیدا نشد.")
             return
 
-        done = completed_ids(uid)
-        lessons = course["lessons"]
+        course = COURSES[cid]
+        done, total = get_course_progress(uid, cid)
 
-        total = len(lessons)
-        finished = sum(
-            1 for lesson in lessons
-            if lesson[0] in done
-        )
+        keyboard = []
 
-        rows = []
+        for lesson in course["lessons"]:
+            lid, title = lesson[0], lesson[1]
+            status = "✅" if lid in completed_ids(uid) else "📘"
 
-        for lesson in lessons:
-            rows.append([
+            keyboard.append([
                 InlineKeyboardButton(
-                    f"{'✅' if lesson[0] in done else '📖'} {lesson[1]}",
-                    callback_data=f"lesson:{cid}:{lesson[0]}",
+                    f"{status} {title}",
+                    callback_data=f"lesson:{lid}"
                 )
             ])
 
         if cid in QUIZZES:
-            rows.append([
+            keyboard.append([
                 InlineKeyboardButton(
-                    "📝 آزمون این بخش",
-                    callback_data=f"quiz:{cid}",
+                    "📝 آزمون دوره",
+                    callback_data=f"quiz:{cid}"
                 )
             ])
 
-        rows.append([
-            InlineKeyboardButton(
-                "⬅️ بازگشت به آکادمی",
-                callback_data="academy",
-            )
+        keyboard.append([
+            InlineKeyboardButton("🔙 دوره‌ها", callback_data="academy")
         ])
 
-        text = (
-            f"📘 <b>{safe(course['title'])}</b>\n\n"
-            f"📚 پیشرفت: {finished}/{total}\n"
-            f"<code>{progress_bar(finished, total)}</code>"
+        await edit(
+            query,
+            f"🎓 <b>{safe(course.get('title', cid))}</b>\n\n"
+            f"📊 پیشرفت: {done}/{total}\n"
+            f"{progress_bar(done, total)}\n\n"
+            "برای مطالعه، یک درس را انتخاب کن.",
+            InlineKeyboardMarkup(keyboard)
         )
-
-        await edit(query, text, InlineKeyboardMarkup(rows))
+        return
 
     # LESSON
-    elif data.startswith("lesson:"):
+    if data.startswith("lesson:"):
 
-        parts = data.split(":", 2)
+        lid = data.split(":", 1)[1]
 
-        if len(parts) != 3:
-            return
+        lesson = None
+        course_id = None
 
-        _, cid, lid = parts
-        course = COURSES.get(cid)
-
-        if not course:
-            await edit(query, "دوره پیدا نشد.", back_menu())
-            return
-
-        lesson = next(
-            (item for item in course["lessons"] if item[0] == lid),
-            None,
-        )
+        for cid, course in COURSES.items():
+            for item in course["lessons"]:
+                if item[0] == lid:
+                    lesson = item
+                    course_id = cid
+                    break
 
         if not lesson:
-            await edit(query, "درس پیدا نشد.", back_menu())
+            await edit(query, "❌ درس پیدا نشد.")
             return
-
-        done = lid in completed_ids(uid)
-        rows = []
-
-        if not done:
-            rows.append([
-                InlineKeyboardButton(
-                    "✅ تکمیل درس (+20 XP)",
-                    callback_data=f"done:{cid}:{lid}",
-                )
-            ])
-
-        rows.append([
-            InlineKeyboardButton(
-                "⬅️ بازگشت به دوره",
-                callback_data=f"course:{cid}",
-            )
-        ])
 
         text = (
-            f"🎓 <b>{safe(lesson[1])}</b>\n\n"
-            f"{safe(lesson[2])}\n\n"
-            f"💡 <b>نکته:</b> {safe(lesson[3])}\n\n"
-            + (
-                "وضعیت: تکمیل‌شده ✅"
-                if done
-                else "پس از مطالعه، دکمه تکمیل را بزن."
-            )
+            f"📘 <b>{safe(lesson[1])}</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            f"{safe(lesson[2])}"
         )
 
-        await edit(query, text, InlineKeyboardMarkup(rows))
+        if len(lesson) > 3 and lesson[3]:
+            text += f"\n\n💡 <b>نکته:</b>\n{safe(lesson[3])}"
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton(
+                    "✅ تکمیل درس",
+                    callback_data=f"done:{lid}"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "🔙 بازگشت به دوره",
+                    callback_data=f"course:{course_id}"
+                )
+            ]
+        ])
+
+        if len(text) > 4000:
+            text = text[:3900] + "\n\nادامه درس در نسخه بعدی اضافه می‌شود."
+
+        await edit(query, text, keyboard)
+        return
 
     # COMPLETE LESSON
-    elif data.startswith("done:"):
+    if data.startswith("done:"):
 
-        parts = data.split(":", 2)
+        lid = data.split(":", 1)[1]
 
-        if len(parts) != 3:
-            return
+        result = complete_lesson(uid, lid)
 
-        _, cid, lid = parts
-        course = COURSES.get(cid)
-
-        if not course or not any(
-            item[0] == lid for item in course["lessons"]
-        ):
-            await edit(query, "درس معتبر نیست.", back_menu())
-            return
-
-        newly = complete_lesson(uid, lid)
-
-        message = (
-            "🎉 درس با موفقیت ثبت شد؛ ۲۰ امتیاز گرفتی."
-            if newly
-            else "این درس قبلاً ثبت شده است."
-        )
+        if result:
+            message = "🎉 درس تکمیل شد و ۲۰ XP گرفتی."
+        else:
+            message = "این درس قبلاً تکمیل شده است."
 
         await edit(
             query,
             message,
             InlineKeyboardMarkup([
-                [
-                    InlineKeyboardButton(
-                        "📘 بازگشت به دوره",
-                        callback_data=f"course:{cid}",
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "🏠 منوی اصلی",
-                        callback_data="home",
-                    )
-                ],
-            ]),
+                [InlineKeyboardButton("🎓 آکادمی", callback_data="academy")],
+                [InlineKeyboardButton("🏠 منوی اصلی", callback_data="home")]
+            ])
         )
+        return
 
-    # ==============================
-    # LABS
-    # ==============================
+    # START QUIZ
+    if data.startswith("quiz:"):
 
-    elif data == "labs":
+        cid = data.split(":", 1)[1]
 
-        kb = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton(
-                    "🔐 رمز سزار",
-                    callback_data="lab:caesar",
-                ),
-                InlineKeyboardButton(
-                    "#️⃣ هش SHA-256",
-                    callback_data="lab:hash",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    "🔡 Base64",
-                    callback_data="lab:base64",
-                ),
-                InlineKeyboardButton(
-                    "📄 تحلیل لاگ",
-                    callback_data="lab:logs",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    "🛡️ شبیه‌ساز Rate Limit",
-                    callback_data="lab:rate",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    "⬅️ منوی اصلی",
-                    callback_data="home",
-                )
-            ],
-        ])
+        if cid not in QUIZZES:
+            await edit(query, "❌ آزمون این دوره هنوز آماده نیست.")
+            return
+
+        context.user_data["quiz"] = {
+            "topic": cid,
+            "index": 0,
+            "score": 0
+        }
+
+        await send_question(query, context)
+        return
+
+    # CANCEL QUIZ
+    if data == "quiz_cancel":
+
+        context.user_data.pop("quiz", None)
 
         await edit(
             query,
-            "🧪 <b>آزمایشگاه امن</b>\n\n"
-            "ابزارهای آموزشی و محلی برای تمرین امنیت سایبری.\n"
-            "هیچ ترافیک آزمایشی به هدف خارجی ارسال نمی‌شود.\n\n"
-            "یک ابزار را انتخاب کن:",
-            kb,
+            "❌ آزمون لغو شد.",
+            InlineKeyboardMarkup([
+                [InlineKeyboardButton("🎓 آکادمی", callback_data="academy")],
+                [InlineKeyboardButton("🏠 منوی اصلی", callback_data="home")]
+            ])
+        )
+        return
+
+    # ANSWER
+    if data.startswith("answer:"):
+
+        quiz = context.user_data.get("quiz")
+
+        if not quiz:
+            await edit(query, "❌ این آزمون فعال نیست.")
+            return
+
+        try:
+            _, question_index, choice = data.split(":")
+            question_index = int(question_index)
+            choice = int(choice)
+        except (ValueError, TypeError):
+            await edit(query, "❌ پاسخ نامعتبر است.")
+            return
+
+        if question_index != quiz["index"]:
+            await query.answer("این سؤال قبلاً پاسخ داده شده است.", show_alert=True)
+            return
+
+        topic = quiz["topic"]
+        question = QUIZZES[topic]["questions"][question_index]
+
+        if not 0 <= choice < len(question["options"]):
+            await edit(query, "❌ گزینه نامعتبر است.")
+            return
+
+        correct = question["answer"]
+
+        if choice == correct:
+            quiz["score"] += 1
+            result = "✅ <b>پاسخ درست بود!</b>"
+        else:
+            result = (
+                "❌ <b>پاسخ اشتباه بود.</b>\n"
+                f"پاسخ صحیح: {safe(question['options'][correct])}"
+            )
+
+        explanation = safe(question["explanation"])
+
+        quiz["index"] += 1
+
+        text = (
+            f"{result}\n\n"
+            f"💡 <b>توضیح آموزشی:</b>\n{explanation}"
         )
 
-    elif data.startswith("lab:"):
+        if quiz["index"] >= len(QUIZZES[topic]["questions"]):
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton("📊 مشاهده نتیجه", callback_data="quiz_finish")]
+            ])
+        else:
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton("➡️ سؤال بعدی", callback_data="quiz_next")]
+            ])
+
+        await edit(query, text, keyboard)
+        return
+
+    # NEXT QUESTION
+    if data == "quiz_next":
+        await send_question(query, context)
+        return
+
+    # FINISH QUIZ
+    if data == "quiz_finish":
+        await finish_quiz(query, context)
+        return
+
+    # LABS
+    if data == "labs":
+
+        keyboard = [
+            [InlineKeyboardButton("🔤 Caesar Cipher", callback_data="lab:caesar")],
+            [InlineKeyboardButton("🔐 SHA-256", callback_data="lab:sha256")],
+            [InlineKeyboardButton("📦 Base64 Encode", callback_data="lab:base64")],
+            [InlineKeyboardButton("📂 Log Analysis", callback_data="lab:logs")],
+            [InlineKeyboardButton("🧪 Rate Limit Simulator", callback_data="lab:ratelimit")],
+            [InlineKeyboardButton("🔙 بازگشت", callback_data="home")]
+        ]
+
+        await edit(
+            query,
+            "🧪 <b>آزمایشگاه آموزشی</b>\n\n"
+            "ابزارها برای تمرین امن و آفلاین طراحی شده‌اند.",
+            InlineKeyboardMarkup(keyboard)
+        )
+        return
+
+    # LAB SELECTION
+    if data.startswith("lab:"):
 
         lab = data.split(":", 1)[1]
 
         prompts = {
-            "caesar": (
-                "متن و عدد شیفت را با این قالب بفرست:\n"
-                "<code>HELLO | 3</code>"
-            ),
-            "hash": (
-                "متن موردنظر را بفرست تا SHA-256 آن محاسبه شود."
-            ),
-            "base64": (
-                "برای کدگذاری بنویس <code>enc متن</code>\n"
-                "برای بازگشایی بنویس <code>dec SGVsbG8=</code>"
-            ),
-            "logs": (
-                "چند خط لاگ آزمایشی بفرست تا بررسی شوند."
-            ),
-            "rate": (
-                "دو عدد با قالب <code>درخواست‌ها | سقف مجاز</code> بفرست.\n"
-                "این شبیه‌سازی کاملاً آفلاین است."
-            ),
+            "caesar": "متن خود را برای رمز سزار ارسال کن:",
+            "sha256": "متن موردنظر برای محاسبه SHA-256 را ارسال کن:",
+            "base64": "متن موردنظر برای Base64 را ارسال کن:",
+            "logs": "متن لاگ آموزشی را ارسال کن:",
+            "ratelimit": "تعداد درخواست و محدودیت مجاز را با قالب زیر ارسال کن:\nrequests,limit"
         }
 
         if lab not in prompts:
-            await edit(query, "آزمایشگاه ناشناخته است.", back_menu())
+            await edit(query, "❌ ابزار نامعتبر است.")
             return
 
         context.user_data["lab"] = lab
 
         await edit(
             query,
-            "🧪 <b>ورودی آزمایشگاه</b>\n\n"
-            + prompts[lab]
-            + "\n\nبرای لغو، منوی اصلی را باز کن.",
-            back_menu(),
+            f"🧪 <b>{lab.upper()}</b>\n\n{prompts[lab]}",
+            InlineKeyboardMarkup([
+                [InlineKeyboardButton("❌ لغو", callback_data="labs")]
+            ])
         )
+        return
 
-    # ==============================
-    # QUIZZES
-    # ==============================
-
-    elif data.startswith("quiz:"):
-
-        cid = data.split(":", 1)[1]
-
-        if cid not in QUIZZES:
-            await edit(
-                query,
-                "فعلاً آزمون این دوره آماده نشده.",
-                back_menu(),
-            )
-            return
-
-        context.user_data["quiz"] = {
-            "topic": cid,
-            "index": 0,
-            "score": 0,
-        }
-
-        await send_question(query, context)
-
-    elif data.startswith("answer:"):
-
-        parts = data.split(":")
-
-        if len(parts) != 3:
-            return
-
-        try:
-            question_index = int(parts[1])
-            chosen = int(parts[2])
-        except ValueError:
-            await edit(query, "پاسخ نامعتبر است.", back_menu())
-            return
-
-        state = context.user_data.get("quiz")
-
-        if not state:
-            await edit(
-                query,
-                "آزمون منقضی شده؛ دوباره شروع کن.",
-                back_menu(),
-            )
-            return
-
-        questions = QUIZZES.get(state["topic"], [])
-
-        if (
-            question_index != state["index"]
-            or question_index >= len(questions)
-        ):
-            await edit(
-                query,
-                "این سؤال قبلاً پاسخ داده شده است.",
-                back_menu(),
-            )
-            return
-
-        item = questions[question_index]
-
-        if chosen < 0 or chosen >= len(item[1]):
-            await edit(query, "گزینه معتبر نیست.", back_menu())
-            return
-
-        correct = chosen == item[2]
-
-        if correct:
-            state["score"] += 1
-
-        await edit(
-            query,
-            ("✅ پاسخ درست بود!" if correct else "❌ پاسخ درست نبود.")
-            + "\n\n"
-            + safe(item[3]),
-        )
-
-        state["index"] += 1
-
-        if state["index"] >= len(questions):
-
-            score = state["score"]
-            total = len(questions)
-            topic = state["topic"]
-
-            reward = 0
-
-            try:
-                first_attempt = quiz_reward_available(uid, topic)
-
-                save_quiz(uid, topic, score, total)
-
-                if first_attempt:
-                    reward = score * 10
-                    if reward:
-                        add_xp(uid, reward)
-
-            except Exception:
-                logger.exception("Quiz result save failed")
-
-            context.user_data.pop("quiz", None)
-
-            reward_text = (
-                f"⭐ امتیاز دریافتی: {reward}"
-                if reward
-                else "ℹ️ امتیاز این آزمون قبلاً دریافت شده یا امتیازی کسب نکردی."
-            )
-
-            await query.message.reply_text(
-                f"🏁 <b>آزمون تمام شد</b>\n\n"
-                f"نتیجه: {score}/{total}\n"
-                f"{reward_text}",
-                reply_markup=back_menu(),
-                parse_mode="HTML",
-            )
-
-        else:
-            await send_question(query, context)
-
-    # ==============================
     # PROFILE
-    # ==============================
+    if data == "profile":
 
-    elif data == "profile":
-
-        row = get_user(uid)
+        user = get_user(uid)
+        xp = user["xp"] if user else 0
         done = len(completed_ids(uid))
-        xp = row["xp"] if row else 0
-        level = xp // 100 + 1
+
+        level = (xp // 100) + 1
 
         await edit(
             query,
-            "👤 <b>پروفایل کاربری</b>\n\n"
-            f"⭐ امتیاز: <b>{xp}</b>\n"
-            f"🏅 سطح: <b>{level}</b>\n"
-            f"📚 درس‌های تکمیل‌شده: <b>{done}</b>\n\n"
-            f"<code>{progress_bar(xp % 100, 100)}</code>\n"
-            "پیشرفت تا سطح بعدی",
-            back_menu(),
+            "👤 <b>پروفایل کاربری</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            f"⭐ XP: {xp}\n"
+            f"📘 درس‌های تکمیل‌شده: {done}\n"
+            f"🏆 سطح: {level}\n",
+            back_menu()
         )
+        return
 
-    # ==============================
     # LEADERBOARD
-    # ==============================
+    if data == "leaderboard":
 
-    elif data == "leaderboard":
+        rows = leaderboard(10)
 
-        rows = leaderboard()
+        text = "🏆 <b>جدول برترین کاربران</b>\n━━━━━━━━━━━━━━━━━━\n\n"
 
-        text = "🏆 <b>برترین‌های Cyber Guard Pro</b>\n\n"
-
-        text += "\n".join(
-            f"{i}. {safe(r['first_name'] or r['username'] or 'کاربر')} "
-            f"— ⭐ {r['xp']}"
-            for i, r in enumerate(rows, 1)
-        ) or "هنوز امتیازی ثبت نشده است."
+        if not rows:
+            text += "هنوز کاربری ثبت نشده است."
+        else:
+            for index, row in enumerate(rows, 1):
+                name = row["first_name"] or row["username"] or "کاربر"
+                text += f"{index}. {safe(name)} — ⭐ {row['xp']} XP\n"
 
         await edit(query, text, back_menu())
+        return
 
-    # ==============================
-    # STATS
-    # ==============================
-
-    elif data == "stats":
-
-        row = get_user(uid)
-        xp = row["xp"] if row else 0
-        done = len(completed_ids(uid))
-        level = xp // 100 + 1
-
-        await edit(
-            query,
-            "📊 <b>آمار فعالیت شما</b>\n\n"
-            f"⭐ مجموع امتیاز: {xp}\n"
-            f"📚 درس‌های تکمیل‌شده: {done}\n"
-            f"🏅 سطح فعلی: {level}\n"
-            f"📈 پیشرفت سطح:\n"
-            f"<code>{progress_bar(xp % 100, 100)}</code>",
-            back_menu(),
-        )
-
-    # ==============================
     # SETTINGS
-    # ==============================
-
-    elif data == "settings":
+    if data == "settings":
 
         await edit(
             query,
             "⚙️ <b>تنظیمات</b>\n\n"
-            "🌐 زبان: فارسی\n"
-            "🎨 پوسته: Cyber Dark\n"
-            "🔔 اعلان‌ها: تنظیم نشده\n\n"
             "تنظیمات بیشتر در نسخه‌های بعدی اضافه می‌شوند.",
-            back_menu(),
+            back_menu()
         )
+        return
 
-    # ==============================
     # HELP
-    # ==============================
-
-    elif data == "help":
+    if data == "help":
 
         await edit(
             query,
             "ℹ️ <b>راهنمای Cyber Guard Pro</b>\n\n"
-            "🎓 از آکادمی برای یادگیری استفاده کن.\n"
-            "🧪 در آزمایشگاه‌های محلی تمرین کن.\n"
-            "📝 در آزمون‌ها شرکت کن و XP بگیر.\n"
-            "👤 وضعیت پیشرفتت را در پروفایل ببین.\n\n"
-            "این ربات برای آموزش و دفاع سایبری طراحی شده "
-            "و قابلیت حمله یا ارسال سیل درخواست ندارد.",
-            back_menu(),
+            "🎓 آکادمی: مطالعه دوره‌ها\n"
+            "🧪 آزمایشگاه: تمرین ابزارهای آموزشی\n"
+            "👤 پروفایل: مشاهده امتیاز و سطح\n"
+            "🏆 رتبه‌بندی: مشاهده کاربران برتر\n\n"
+            "این ربات برای آموزش و دفاع سایبری طراحی شده است.",
+            back_menu()
         )
+        return
 
-    # ==============================
-    # DEEPSEEK - UNDER CONSTRUCTION
-    # ==============================
-
-    elif data == "ai":
-
-        context.user_data.pop("await_ai", None)
+    # AI
+    if data == "ai":
 
         await edit(
             query,
             "🤖 <b>دستیار هوشمند</b>\n\n"
-            "🚧 <b>در دست احداث</b>\n\n"
-            "این قابلیت در حال توسعه و آماده‌سازی است.\n"
-            "به‌زودی فعال خواهد شد.",
-            back_menu(),
+            "🚧 این بخش در دست احداث است.",
+            back_menu()
         )
-
-    else:
-
-        await edit(
-            query,
-            "این گزینه هنوز فعال نشده است.",
-            back_menu(),
-        )
-
-
-# ==============================
-# SEND QUIZ QUESTION
-# ==============================
-
-async def send_question(query, context):
-
-    state = context.user_data.get("quiz")
-
-    if not state:
         return
 
-    questions = QUIZZES.get(state["topic"], [])
-    index = state["index"]
-
-    if index >= len(questions):
-        return
-
-    item = questions[index]
-
-    rows = [
-        [
-            InlineKeyboardButton(
-                choice,
-                callback_data=f"answer:{index}:{i}",
-            )
-        ]
-        for i, choice in enumerate(item[1])
-    ]
-
-    await query.message.reply_text(
-        f"📝 <b>سؤال {index + 1}</b>\n\n"
-        f"{safe(item[0])}",
-        reply_markup=InlineKeyboardMarkup(rows),
-        parse_mode="HTML",
-    )
+    await edit(query, "گزینه ناشناخته است.", back_menu())
 
 
-# ==============================
+# ==========================================
 # TEXT ROUTER
-# ==============================
+# ==========================================
 
 async def text_router(update, context):
 
-    uid = update.effective_user.id
-    text = (update.message.text or "").strip()
-
-    if not text:
-        return
-
+    text = update.message.text or ""
     lab = context.user_data.get("lab")
 
-    if lab:
-
-        try:
-
-            if lab == "caesar":
-
-                raw, shift = text.rsplit("|", 1)
-
-                result = caesar(
-                    raw.strip(),
-                    int(shift.strip()),
-                )
-
-            elif lab == "hash":
-
-                result = sha256_text(text)
-
-            elif lab == "base64":
-
-                parts = text.split(" ", 1)
-
-                if len(parts) != 2:
-                    raise ValueError(
-                        "قالب ورودی باید enc متن یا dec متن باشد."
-                    )
-
-                mode, raw = parts
-
-                if mode.lower() == "enc":
-                    result = base64_encode(raw)
-
-                elif mode.lower() == "dec":
-                    result = base64_decode(raw)
-
-                else:
-                    raise ValueError(
-                        "حالت باید enc یا dec باشد."
-                    )
-
-            elif lab == "logs":
-
-                result_data = analyze_logs(text)
-
-                result = (
-                    f"خطوط: {result_data['lines']}\n"
-                    f"موارد failed/denied: {result_data['failed']}\n"
-                    f"خطاها: {result_data['errors']}\n"
-                    f"IPهای پرتکرار: "
-                    f"{result_data['ips'] or 'یافت نشد'}"
-                )
-
-            elif lab == "rate":
-
-                parts = text.split("|", 1)
-
-                if len(parts) != 2:
-                    raise ValueError(
-                        "قالب ورودی باید عدد | عدد باشد."
-                    )
-
-                requests, limit = [
-                    int(x.strip()) for x in parts
-                ]
-
-                if (
-                    requests < 0
-                    or limit < 0
-                    or requests > 1000000
-                    or limit > 1000000
-                ):
-                    raise ValueError(
-                        "عددها باید بین صفر تا یک میلیون باشند."
-                    )
-
-                allowed, blocked = simulate_rate_limit(
-                    requests,
-                    limit,
-                )
-
-                result = (
-                    f"درخواست‌های پذیرفته‌شده: {allowed}\n"
-                    f"درخواست‌های ردشده: {blocked}\n"
-                    "هیچ درخواستی به شبکه ارسال نشد."
-                )
-
-            else:
-                raise ValueError("آزمایشگاه ناشناخته است.")
-
-            await update.message.reply_text(
-                "🧪 <b>نتیجه آزمایشگاه</b>\n\n"
-                f"<pre>{safe(result[:3500])}</pre>",
-                parse_mode="HTML",
-                reply_markup=back_menu(),
-            )
-
-            context.user_data.pop("lab", None)
-
-        except Exception as exc:
-
-            logger.warning("Lab input error: %s", exc)
-
-            await update.message.reply_text(
-                f"ورودی نامعتبر است: {safe(str(exc)[:250])}\n"
-                "لطفاً دوباره امتحان کن.",
-                parse_mode="HTML",
-            )
-
+    if not lab:
         return
 
-    await update.message.reply_text(
-        "از دکمه‌های منو استفاده کن یا /start را بزن.",
-        reply_markup=main_menu(),
-    )
+    context.user_data.pop("lab", None)
+
+    try:
+
+        if lab == "caesar":
+            result = caesar(text)
+
+        elif lab == "sha256":
+            result = sha256_text(text)
+
+        elif lab == "base64":
+            result = base64_encode(text)
+
+        elif lab == "logs":
+            result = analyze_logs(text)
+
+        elif lab == "ratelimit":
+
+            parts = text.replace(" ", "").split(",")
+
+            if len(parts) != 2:
+                raise ValueError("قالب ورودی باید requests,limit باشد.")
+
+            requests_count = int(parts[0])
+            limit = int(parts[1])
+
+            if not (0 <= requests_count <= 1000000):
+                raise ValueError("تعداد درخواست باید بین صفر تا یک میلیون باشد.")
+
+            if not (1 <= limit <= 1000000):
+                raise ValueError("محدودیت باید بین ۱ تا یک میلیون باشد.")
+
+            result = simulate_rate_limit(requests_count, limit)
+
+        else:
+            result = "ابزار ناشناخته است."
+
+        result = safe(result)
+
+        if len(result) > 3500:
+            result = result[:3500] + "\n... خروجی کوتاه شد."
+
+        await update.message.reply_text(
+            "🧪 <b>نتیجه آزمایشگاه</b>\n\n"
+            f"<code>{result}</code>",
+            parse_mode="HTML"
+        )
+
+    except Exception as exc:
+
+        logger.exception("Lab error")
+
+        await update.message.reply_text(
+            f"❌ خطا: {safe(exc)}",
+            parse_mode="HTML"
+        )
