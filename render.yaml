@@ -1,10 +1,17 @@
 services:
-  - type: web
+  - type: worker
     name: cyber-guard-pro
     runtime: python
-    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: python bot.py
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.11
       - key: BOT_TOKEN
         sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: DEEPSEEK_MODEL
+        value: deepseek-chat
+      - key: DB_PATH
+        value: /opt/render/project/src/cyber_guard.sqlite3
