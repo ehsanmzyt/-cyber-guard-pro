@@ -1,2 +1,2 @@
-python-telegram-bot[webhooks]==22.8
+python-telegram-bot==21.10
 requests
