@@ -5,6 +5,7 @@ import logging
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from database import (
+    connect,
     get_user,
     completed_ids,
     complete_lesson,
@@ -22,8 +23,6 @@ from core.tools import (
     analyze_logs,
     simulate_rate_limit,
 )
-from core.deepseek import ask_deepseek
-
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +73,22 @@ def safe(value):
     return html.escape(str(value))
 
 
+def quiz_reward_available(user_id, topic):
+    """Check whether this user has already received XP for this quiz."""
+    with connect() as db:
+        result = db.execute(
+            """
+            SELECT 1
+            FROM quiz_results
+            WHERE user_id = ? AND topic = ?
+            LIMIT 1
+            """,
+            (user_id, topic),
+        ).fetchone()
+
+    return result is None
+
+
 # ==============================
 # CALLBACK ROUTER
 # ==============================
@@ -86,7 +101,9 @@ async def callback_router(update, context):
     data = query.data or ""
     uid = query.from_user.id
 
+    # HOME
     if data == "home":
+
         context.user_data.pop("lab", None)
         context.user_data.pop("quiz", None)
         context.user_data.pop("await_ai", None)
@@ -94,10 +111,13 @@ async def callback_router(update, context):
         await edit(
             query,
             "🔴 <b>CYBER GUARD PRO</b>\n"
-            "مرکز فرماندهی آموزش و تحلیل امنیتی",
+            "━━━━━━━━━━━━━━━━━━\n"
+            "⚡ مرکز آموزش و تحلیل امنیت سایبری\n\n"
+            "LEARN • ANALYZE • DEFEND",
             main_menu(),
         )
 
+    # ACADEMY
     elif data == "academy":
 
         rows = []
@@ -119,10 +139,12 @@ async def callback_router(update, context):
 
         await edit(
             query,
-            "🎓 <b>آکادمی احسان</b>\nیک مسیر را انتخاب کن:",
+            "🎓 <b>آکادمی Cyber Guard Pro</b>\n\n"
+            "یک مسیر آموزشی را انتخاب کن:",
             InlineKeyboardMarkup(rows),
         )
 
+    # COURSE
     elif data.startswith("course:"):
 
         cid = data.split(":", 1)[1]
@@ -161,19 +183,20 @@ async def callback_router(update, context):
 
         rows.append([
             InlineKeyboardButton(
-                "⬅️ دوره‌ها",
+                "⬅️ بازگشت به آکادمی",
                 callback_data="academy",
             )
         ])
 
         text = (
-            f"📘 <b>{safe(course['title'])}</b>\n"
-            f"پیشرفت: {finished}/{total}\n"
+            f"📘 <b>{safe(course['title'])}</b>\n\n"
+            f"📚 پیشرفت: {finished}/{total}\n"
             f"<code>{progress_bar(finished, total)}</code>"
         )
 
         await edit(query, text, InlineKeyboardMarkup(rows))
 
+    # LESSON
     elif data.startswith("lesson:"):
 
         parts = data.split(":", 2)
@@ -203,7 +226,7 @@ async def callback_router(update, context):
         if not done:
             rows.append([
                 InlineKeyboardButton(
-                    "✅ درس را کامل کردم (+20 XP)",
+                    "✅ تکمیل درس (+20 XP)",
                     callback_data=f"done:{cid}:{lid}",
                 )
             ])
@@ -228,6 +251,7 @@ async def callback_router(update, context):
 
         await edit(query, text, InlineKeyboardMarkup(rows))
 
+    # COMPLETE LESSON
     elif data.startswith("done:"):
 
         parts = data.split(":", 2)
@@ -247,7 +271,7 @@ async def callback_router(update, context):
         newly = complete_lesson(uid, lid)
 
         message = (
-            "🎉 درس ثبت شد؛ ۲۰ امتیاز گرفتی."
+            "🎉 درس با موفقیت ثبت شد؛ ۲۰ امتیاز گرفتی."
             if newly
             else "این درس قبلاً ثبت شده است."
         )
@@ -258,13 +282,13 @@ async def callback_router(update, context):
             InlineKeyboardMarkup([
                 [
                     InlineKeyboardButton(
-                        "بازگشت به دوره",
+                        "📘 بازگشت به دوره",
                         callback_data=f"course:{cid}",
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        "منوی اصلی",
+                        "🏠 منوی اصلی",
                         callback_data="home",
                     )
                 ],
@@ -314,9 +338,10 @@ async def callback_router(update, context):
 
         await edit(
             query,
-            "🧪 <b>آزمایشگاه امن</b>\n"
-            "ابزارهای زیر محلی‌اند و به هیچ هدفی ترافیک ارسال نمی‌کنند.\n\n"
-            "برای شروع یکی را انتخاب کن:",
+            "🧪 <b>آزمایشگاه امن</b>\n\n"
+            "ابزارهای آموزشی و محلی برای تمرین امنیت سایبری.\n"
+            "هیچ ترافیک آزمایشی به هدف خارجی ارسال نمی‌شود.\n\n"
+            "یک ابزار را انتخاب کن:",
             kb,
         )
 
@@ -325,18 +350,24 @@ async def callback_router(update, context):
         lab = data.split(":", 1)[1]
 
         prompts = {
-            "caesar": "متن و عدد شیفت را با این قالب بفرست:\n"
-                      "<code>HELLO | 3</code>",
-
-            "hash": "متن موردنظر را بفرست تا SHA-256 آن محاسبه شود.",
-
-            "base64": "برای کدگذاری بنویس <code>enc متن</code> "
-                      "یا برای بازگشایی <code>dec SGVsbG8=</code>",
-
-            "logs": "چند خط لاگ آزمایشی بفرست؛ تعداد خطاها و IPهای دیده‌شده بررسی می‌شوند.",
-
-            "rate": "دو عدد با قالب <code>درخواست‌ها | سقف مجاز</code> بفرست؛ "
-                    "شبیه‌سازی کاملاً آفلاین است.",
+            "caesar": (
+                "متن و عدد شیفت را با این قالب بفرست:\n"
+                "<code>HELLO | 3</code>"
+            ),
+            "hash": (
+                "متن موردنظر را بفرست تا SHA-256 آن محاسبه شود."
+            ),
+            "base64": (
+                "برای کدگذاری بنویس <code>enc متن</code>\n"
+                "برای بازگشایی بنویس <code>dec SGVsbG8=</code>"
+            ),
+            "logs": (
+                "چند خط لاگ آزمایشی بفرست تا بررسی شوند."
+            ),
+            "rate": (
+                "دو عدد با قالب <code>درخواست‌ها | سقف مجاز</code> بفرست.\n"
+                "این شبیه‌سازی کاملاً آفلاین است."
+            ),
         }
 
         if lab not in prompts:
@@ -347,9 +378,9 @@ async def callback_router(update, context):
 
         await edit(
             query,
-            "🧪 <b>ورودی آزمایشگاه</b>\n"
+            "🧪 <b>ورودی آزمایشگاه</b>\n\n"
             + prompts[lab]
-            + "\n\nبرای لغو /start را بزن.",
+            + "\n\nبرای لغو، منوی اصلی را باز کن.",
             back_menu(),
         )
 
@@ -427,8 +458,8 @@ async def callback_router(update, context):
 
         await edit(
             query,
-            ("✅ درست!" if correct else "❌ پاسخ درست نبود.")
-            + "\n"
+            ("✅ پاسخ درست بود!" if correct else "❌ پاسخ درست نبود.")
+            + "\n\n"
             + safe(item[3]),
         )
 
@@ -440,15 +471,35 @@ async def callback_router(update, context):
             total = len(questions)
             topic = state["topic"]
 
-            save_quiz(uid, topic, score, total)
-            add_xp(uid, score * 10)
+            reward = 0
+
+            try:
+                first_attempt = quiz_reward_available(uid, topic)
+
+                save_quiz(uid, topic, score, total)
+
+                if first_attempt:
+                    reward = score * 10
+                    if reward:
+                        add_xp(uid, reward)
+
+            except Exception:
+                logger.exception("Quiz result save failed")
 
             context.user_data.pop("quiz", None)
 
+            reward_text = (
+                f"⭐ امتیاز دریافتی: {reward}"
+                if reward
+                else "ℹ️ امتیاز این آزمون قبلاً دریافت شده یا امتیازی کسب نکردی."
+            )
+
             await query.message.reply_text(
-                f"🏁 آزمون تمام شد: {score}/{total}\n"
-                f"⭐ امتیاز دریافتی: {score * 10}",
+                f"🏁 <b>آزمون تمام شد</b>\n\n"
+                f"نتیجه: {score}/{total}\n"
+                f"{reward_text}",
                 reply_markup=back_menu(),
+                parse_mode="HTML",
             )
 
         else:
@@ -467,12 +518,12 @@ async def callback_router(update, context):
 
         await edit(
             query,
-            f"👤 <b>پروفایل</b>\n"
-            f"⭐ XP: <b>{xp}</b>\n"
+            "👤 <b>پروفایل کاربری</b>\n\n"
+            f"⭐ امتیاز: <b>{xp}</b>\n"
             f"🏅 سطح: <b>{level}</b>\n"
-            f"📚 درس‌های تکمیل‌شده: <b>{done}</b>\n"
-            f"<code>{progress_bar(xp % 100, 100)}</code> "
-            "تا سطح بعدی",
+            f"📚 درس‌های تکمیل‌شده: <b>{done}</b>\n\n"
+            f"<code>{progress_bar(xp % 100, 100)}</code>\n"
+            "پیشرفت تا سطح بعدی",
             back_menu(),
         )
 
@@ -490,9 +541,47 @@ async def callback_router(update, context):
             f"{i}. {safe(r['first_name'] or r['username'] or 'کاربر')} "
             f"— ⭐ {r['xp']}"
             for i, r in enumerate(rows, 1)
-        ) or "هنوز امتیازی ثبت نشده."
+        ) or "هنوز امتیازی ثبت نشده است."
 
         await edit(query, text, back_menu())
+
+    # ==============================
+    # STATS
+    # ==============================
+
+    elif data == "stats":
+
+        row = get_user(uid)
+        xp = row["xp"] if row else 0
+        done = len(completed_ids(uid))
+        level = xp // 100 + 1
+
+        await edit(
+            query,
+            "📊 <b>آمار فعالیت شما</b>\n\n"
+            f"⭐ مجموع امتیاز: {xp}\n"
+            f"📚 درس‌های تکمیل‌شده: {done}\n"
+            f"🏅 سطح فعلی: {level}\n"
+            f"📈 پیشرفت سطح:\n"
+            f"<code>{progress_bar(xp % 100, 100)}</code>",
+            back_menu(),
+        )
+
+    # ==============================
+    # SETTINGS
+    # ==============================
+
+    elif data == "settings":
+
+        await edit(
+            query,
+            "⚙️ <b>تنظیمات</b>\n\n"
+            "🌐 زبان: فارسی\n"
+            "🎨 پوسته: Cyber Dark\n"
+            "🔔 اعلان‌ها: تنظیم نشده\n\n"
+            "تنظیمات بیشتر در نسخه‌های بعدی اضافه می‌شوند.",
+            back_menu(),
+        )
 
     # ==============================
     # HELP
@@ -502,26 +591,38 @@ async def callback_router(update, context):
 
         await edit(
             query,
-            "ℹ️ <b>راهنما</b>\n"
-            "از آکادمی درس بخوان، در آزمایشگاه‌های محلی تمرین کن "
-            "و با آزمون XP بگیر.\n\n"
-            "این بات ابزار حمله، بمبر یا ارسال سیل درخواست ندارد؛ "
-            "تمرین‌ها آموزشی و دفاعی‌اند.",
+            "ℹ️ <b>راهنمای Cyber Guard Pro</b>\n\n"
+            "🎓 از آکادمی برای یادگیری استفاده کن.\n"
+            "🧪 در آزمایشگاه‌های محلی تمرین کن.\n"
+            "📝 در آزمون‌ها شرکت کن و XP بگیر.\n"
+            "👤 وضعیت پیشرفتت را در پروفایل ببین.\n\n"
+            "این ربات برای آموزش و دفاع سایبری طراحی شده "
+            "و قابلیت حمله یا ارسال سیل درخواست ندارد.",
             back_menu(),
         )
 
     # ==============================
-    # DEEPSEEK
+    # DEEPSEEK - UNDER CONSTRUCTION
     # ==============================
 
     elif data == "ai":
 
-        context.user_data["await_ai"] = True
+        context.user_data.pop("await_ai", None)
 
         await edit(
             query,
-            "🤖 پرسشت درباره امنیت سایبری را بفرست.\n"
-            "دستیار روی آموزش دفاعی و محیط‌های مجاز تمرکز دارد.",
+            "🤖 <b>دستیار هوشمند</b>\n\n"
+            "🚧 <b>در دست احداث</b>\n\n"
+            "این قابلیت در حال توسعه و آماده‌سازی است.\n"
+            "به‌زودی فعال خواهد شد.",
+            back_menu(),
+        )
+
+    else:
+
+        await edit(
+            query,
+            "این گزینه هنوز فعال نشده است.",
             back_menu(),
         )
 
@@ -556,7 +657,8 @@ async def send_question(query, context):
     ]
 
     await query.message.reply_text(
-        f"📝 <b>سؤال {index + 1}</b>\n{safe(item[0])}",
+        f"📝 <b>سؤال {index + 1}</b>\n\n"
+        f"{safe(item[0])}",
         reply_markup=InlineKeyboardMarkup(rows),
         parse_mode="HTML",
     )
@@ -583,6 +685,7 @@ async def text_router(update, context):
             if lab == "caesar":
 
                 raw, shift = text.rsplit("|", 1)
+
                 result = caesar(
                     raw.strip(),
                     int(shift.strip()),
@@ -610,7 +713,9 @@ async def text_router(update, context):
                     result = base64_decode(raw)
 
                 else:
-                    raise ValueError("حالت باید enc یا dec باشد.")
+                    raise ValueError(
+                        "حالت باید enc یا dec باشد."
+                    )
 
             elif lab == "logs":
 
@@ -653,16 +758,16 @@ async def text_router(update, context):
                 )
 
                 result = (
-                    f"درخواست‌های پذیرفته‌شده در شبیه‌سازی: {allowed}\n"
+                    f"درخواست‌های پذیرفته‌شده: {allowed}\n"
                     f"درخواست‌های ردشده: {blocked}\n"
-                    "(هیچ درخواستی به شبکه ارسال نشد.)"
+                    "هیچ درخواستی به شبکه ارسال نشد."
                 )
 
             else:
                 raise ValueError("آزمایشگاه ناشناخته است.")
 
             await update.message.reply_text(
-                "🧪 <b>نتیجه</b>\n"
+                "🧪 <b>نتیجه آزمایشگاه</b>\n\n"
                 f"<pre>{safe(result[:3500])}</pre>",
                 parse_mode="HTML",
                 reply_markup=back_menu(),
@@ -678,29 +783,6 @@ async def text_router(update, context):
                 f"ورودی نامعتبر است: {safe(str(exc)[:250])}\n"
                 "لطفاً دوباره امتحان کن.",
                 parse_mode="HTML",
-            )
-
-        return
-
-    # ==============================
-    # DEEPSEEK MESSAGE
-    # ==============================
-
-    if context.user_data.pop("await_ai", False):
-
-        try:
-            answer = await ask_deepseek(text)
-
-            await update.message.reply_text(
-                str(answer)[:4000],
-            )
-
-        except Exception:
-            logger.exception("DeepSeek request failed")
-
-            await update.message.reply_text(
-                "ارتباط با دستیار برقرار نشد. "
-                "لطفاً بعداً دوباره امتحان کن."
             )
 
         return
