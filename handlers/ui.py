@@ -9,15 +9,20 @@ def main_menu():
             InlineKeyboardButton("🧪 آزمایشگاه", callback_data="labs"),
         ],
         [
-            InlineKeyboardButton("🤖 دستیار هوشمند", callback_data="ai"),
+            InlineKeyboardButton(
+                "🚧 دستیار هوشمند | در دست احداث",
+                callback_data="ai"
+            ),
+        ],
+        [
             InlineKeyboardButton("👤 پروفایل", callback_data="profile"),
-        ],
-        [
             InlineKeyboardButton("🏆 رتبه‌بندی", callback_data="leaderboard"),
-            InlineKeyboardButton("📊 آمار", callback_data="stats"),
         ],
         [
+            InlineKeyboardButton("📊 آمار", callback_data="stats"),
             InlineKeyboardButton("⚙️ تنظیمات", callback_data="settings"),
+        ],
+        [
             InlineKeyboardButton("❓ راهنما", callback_data="help"),
         ],
     ]
