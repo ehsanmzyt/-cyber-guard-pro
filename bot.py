@@ -3,6 +3,7 @@
 import os
 import re
 import json
+import io
 import socket
 import ssl
 import ipaddress
@@ -773,6 +774,76 @@ async def receive_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+
+
+# ---------------- ADMIN DATABASE IMPORT ----------------
+
+async def import_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id != ADMIN_ID:
+        await update.message.reply_text("⛔ دسترسی غیرمجاز")
+        return
+
+    doc = update.message.document
+
+    if not doc or not (doc.file_name or "").lower().endswith(".json"):
+        await update.message.reply_text("فقط فایل JSON ارسال کن.")
+        return
+
+    if doc.file_size and doc.file_size > 1024 * 1024:
+        await update.message.reply_text("حجم فایل نباید بیشتر از ۱ مگابایت باشد.")
+        return
+
+    try:
+        tg_file = await doc.get_file()
+        buffer = io.BytesIO()
+        await tg_file.download_to_memory(out=buffer)
+        incoming = json.loads(buffer.getvalue().decode("utf-8"))
+
+        if not isinstance(incoming, dict) or not incoming:
+            raise ValueError("ساختار فایل معتبر نیست.")
+
+        for uid, user in incoming.items():
+            if not str(uid).isdigit() or not isinstance(user, dict):
+                raise ValueError("اطلاعات یکی از کاربران نامعتبر است.")
+            if not all(k in user for k in ("points", "lessons", "quizzes", "correct")):
+                raise ValueError("ساختار اطلاعات کاربران کامل نیست.")
+            if not isinstance(user["lessons"], list):
+                raise ValueError("فهرست درس‌ها نامعتبر است.")
+
+        added = 0
+        merged = 0
+
+        for uid, user in incoming.items():
+            uid = str(uid)
+
+            if uid not in db:
+                db[uid] = user.copy()
+                added += 1
+            else:
+                old = db[uid]
+                old["points"] = max(old.get("points", 0), user["points"])
+                old["quizzes"] = max(old.get("quizzes", 0), user["quizzes"])
+                old["correct"] = max(old.get("correct", 0), user["correct"])
+
+                old_lessons = old.get("lessons", [])
+                old["lessons"] = list(dict.fromkeys(old_lessons + user["lessons"]))
+                merged += 1
+
+        save_db()
+
+        await update.message.reply_text(
+            "✅ انتقال اطلاعات انجام شد.\n\n"
+            f"کاربران جدید: {added}\n"
+            f"کاربران ادغام‌شده: {merged}\n"
+            f"مجموع کاربران: {len(db)}"
+        )
+
+    except Exception as e:
+        await update.message.reply_text(
+            f"❌ انتقال انجام نشد: {str(e)}"
+        )
+
+
 # ---------------- RUN ----------------
 
 def main():
@@ -801,6 +872,9 @@ def main():
     app.add_handler(CallbackQueryHandler(buttons))
     app.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, receive_message)
+    )
+    app.add_handler(
+        MessageHandler(filters.Document.ALL, import_users)
     )
 
     print("CYBER GUARD PRO is running with Webhook...")
