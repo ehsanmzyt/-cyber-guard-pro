@@ -786,7 +786,15 @@ def main():
     if not webhook_url or not webhook_path or not webhook_secret:
         raise RuntimeError("تنظیمات Webhook کامل نیست.")
 
-    app = Application.builder().token(TOKEN).build()
+    app = (
+        Application.builder()
+        .token(TOKEN)
+        .connect_timeout(30)
+        .read_timeout(30)
+        .write_timeout(30)
+        .pool_timeout(30)
+        .build()
+    )
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("admin", admin))
