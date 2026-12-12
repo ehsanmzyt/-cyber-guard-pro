@@ -11,17 +11,23 @@ async def start(update, context):
     touch_user(user)
     row = get_user(user.id)
 
-    first_name = html.escape(user.first_name or "کاربر")
+    name = html.escape(user.first_name or "کاربر")
     xp = row["xp"] if row else 0
 
     text = (
         "🔴 <b>CYBER GUARD PRO</b>\n"
-        "<i>Learn • Analyze • Defend</i>\n\n"
-        f"سلام {first_name}! خوش اومدی.\n"
-        "اینجا یک محیط آموزشی و تمرینی امنیت سایبریه.\n\n"
+        "<i>━━━━━━━━━━━━━━━━━━</i>\n"
+        "⚡ <b>NEXT GENERATION CYBER SECURITY</b>\n\n"
+        f"سلام {name}! خوش اومدی 👋\n\n"
+        "🌐 به مرکز آموزش و تمرین امنیت سایبری خوش اومدی.\n\n"
+        "🎓 یادگیری تخصصی\n"
+        "🧪 آزمایشگاه‌های آموزشی\n"
+        "🔐 رمزنگاری و تحلیل امنیتی\n"
+        "🛡️ تمرین‌های دفاع سایبری\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
         f"⭐ امتیاز فعلی: <b>{xp}</b>\n"
-        "🎓 بخش آموزشی: <b>آکادمی احسان</b>\n\n"
-        "⚠️ تمرین‌ها برای یادگیری، تحلیل و محیط‌های مجاز طراحی شده‌اند."
+        "🚀 آماده‌ای مهارت‌هات رو ارتقا بدی؟\n\n"
+        "<i>LEARN • ANALYZE • DEFEND</i>"
     )
 
     await update.message.reply_text(
