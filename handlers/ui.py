@@ -3,58 +3,39 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 
 def main_menu():
-    return InlineKeyboardMarkup([
+    keyboard = [
         [
-            InlineKeyboardButton(
-                "🎓 آکادمی احسان",
-                callback_data="academy"
-            ),
-            InlineKeyboardButton(
-                "🧪 آزمایشگاه امن",
-                callback_data="labs"
-            )
+            InlineKeyboardButton("🎓 آکادمی", callback_data="academy"),
+            InlineKeyboardButton("🧪 آزمایشگاه", callback_data="labs"),
         ],
         [
-            InlineKeyboardButton(
-                "🤖 دستیار DeepSeek",
-                callback_data="ai"
-            ),
-            InlineKeyboardButton(
-                "📊 پروفایل من",
-                callback_data="profile"
-            )
+            InlineKeyboardButton("🤖 دستیار هوشمند", callback_data="ai"),
+            InlineKeyboardButton("👤 پروفایل", callback_data="profile"),
         ],
         [
-            InlineKeyboardButton(
-                "🏆 جدول برترین‌ها",
-                callback_data="leaderboard"
-            ),
-            InlineKeyboardButton(
-                "ℹ️ راهنما",
-                callback_data="help"
-            )
-        ]
-    ])
+            InlineKeyboardButton("🏆 رتبه‌بندی", callback_data="leaderboard"),
+            InlineKeyboardButton("📊 آمار", callback_data="stats"),
+        ],
+        [
+            InlineKeyboardButton("⚙️ تنظیمات", callback_data="settings"),
+            InlineKeyboardButton("❓ راهنما", callback_data="help"),
+        ],
+    ]
+
+    return InlineKeyboardMarkup(keyboard)
 
 
 def back_menu():
     return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton(
-                "⬅️ منوی اصلی",
-                callback_data="home"
-            )
-        ]
+        [InlineKeyboardButton("⬅️ بازگشت به منوی اصلی", callback_data="home")]
     ])
 
 
-def progress_bar(done, total, width=10):
-    width = max(1, min(int(width), 50))
-
+def progress_bar(done, total, width=12):
     if total <= 0:
         return "░" * width
 
-    done = max(0, min(int(done), int(total)))
+    done = max(0, min(done, total))
     filled = round(width * done / total)
 
-    return "█" * filled + "░" * (width - filled)
+    return "🟥" * filled + "⬛" * (width - filled)
