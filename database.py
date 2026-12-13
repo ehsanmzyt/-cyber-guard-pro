@@ -12,7 +12,6 @@ def connect():
 
 def init_db():
     with connect() as db:
-
         db.execute("""
             CREATE TABLE IF NOT EXISTS users(
                 user_id INTEGER PRIMARY KEY,
@@ -77,7 +76,6 @@ def add_xp(user_id, amount):
 
 def complete_lesson(user_id, lesson_id):
     with connect() as db:
-
         cur = db.execute("""
             INSERT OR IGNORE INTO progress(user_id, lesson_id)
             VALUES(?, ?)
@@ -125,18 +123,9 @@ def quiz_reward_available(user_id, topic):
 
 
 def save_quiz_once(user_id, topic, score, total):
-    """
-    Save a quiz result and award XP only on the first attempt.
-
-    Returns:
-        True  -> first result saved and XP awarded.
-        False -> this user already has a saved result.
-    """
-
     reward = max(0, score) * 10
 
     with connect() as db:
-
         existing = db.execute("""
             SELECT 1
             FROM quiz_results
@@ -169,3 +158,39 @@ def leaderboard(limit=10):
             ORDER BY xp DESC
             LIMIT ?
         """, (limit,)).fetchall()
+
+
+# ==========================================
+# ADMIN STATISTICS
+# ==========================================
+
+def count_users():
+    with connect() as db:
+        return db.execute(
+            "SELECT COUNT(*) FROM users"
+        ).fetchone()[0]
+
+
+def count_new_users(days=7):
+    days = max(1, int(days))
+
+    with connect() as db:
+        return db.execute("""
+            SELECT COUNT(*)
+            FROM users
+            WHERE datetime(joined_at) >= datetime('now', ?)
+        """, (f"-{days} days",)).fetchone()[0]
+
+
+def count_completed_lessons():
+    with connect() as db:
+        return db.execute(
+            "SELECT COUNT(*) FROM progress"
+        ).fetchone()[0]
+
+
+def count_quiz_attempts():
+    with connect() as db:
+        return db.execute(
+            "SELECT COUNT(*) FROM quiz_results"
+        ).fetchone()[0]
