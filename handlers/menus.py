@@ -1,6 +1,9 @@
 
 import html
 import logging
+import aiohttp
+
+from config import DEEPSEEK_API_KEY, DEEPSEEK_MODEL
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -28,6 +31,96 @@ from core.tools import (
 )
 
 logger = logging.getLogger(__name__)
+
+# تاریخچه گفت‌وگوی هوش مصنوعی
+ai_history = {}
+
+
+# ==========================================
+# DEEPSEEK AI
+# ==========================================
+
+async def ask_deepseek(user_id, user_text):
+
+    if not DEEPSEEK_API_KEY:
+        return "❌ کلید API دیپسیک تنظیم نشده است."
+
+    history = ai_history.setdefault(user_id, [])
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "تو دستیار آموزشی ربات Cyber Guard Pro هستی. "
+                "به زبان فارسی، دقیق و قابل فهم پاسخ بده. "
+                "در زمینه امنیت سایبری فقط آموزش امن، دفاعی و مجاز ارائه کن."
+            )
+        }
+    ]
+
+    messages.extend(history[-10:])
+
+    messages.append({
+        "role": "user",
+        "content": user_text
+    })
+
+    url = "https://api.deepseek.com/chat/completions"
+
+    headers = {
+        "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    payload = {
+        "model": DEEPSEEK_MODEL,
+        "messages": messages,
+        "temperature": 0.7,
+        "max_tokens": 1500
+    }
+
+    try:
+        timeout = aiohttp.ClientTimeout(total=60)
+
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                url,
+                headers=headers,
+                json=payload
+            ) as response:
+
+                data = await response.json()
+
+                if response.status != 200:
+                    logger.error(
+                        "DeepSeek API error: %s",
+                        response.status
+                    )
+                    return (
+                        "❌ ارتباط با هوش مصنوعی برقرار نشد. "
+                        "تنظیمات API را بررسی کن."
+                    )
+
+                answer = data["choices"][0]["message"]["content"]
+
+        history.extend([
+            {
+                "role": "user",
+                "content": user_text
+            },
+            {
+                "role": "assistant",
+                "content": answer
+            }
+        ])
+
+        ai_history[user_id] = history[-10:]
+
+        return answer
+
+    except Exception:
+        logger.exception("DeepSeek connection error")
+        return "❌ هنگام دریافت پاسخ از دیپسیک خطایی رخ داد."
 
 
 # ==========================================
@@ -416,6 +509,7 @@ async def callback_router(update, context):
 
         context.user_data.pop("quiz", None)
         context.user_data.pop("lab", None)
+        context.user_data.pop("ai_chat", None)
 
         user = get_user(uid)
         xp = user["xp"] if user else 0
@@ -802,10 +896,43 @@ async def callback_router(update, context):
     # AI
     if data == "ai":
 
+        context.user_data["ai_chat"] = True
+        ai_history.setdefault(uid, [])
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton(
+                    "🔴 خروج از دستیار",
+                    callback_data="ai_off"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "🏠 منوی اصلی",
+                    callback_data="home"
+                )
+            ]
+        ])
+
         await edit(
             query,
-            "🤖 <b>دستیار هوشمند</b>\n\n"
-            "🚧 این بخش در دست احداث است.",
+            "🤖 <b>دستیار هوشمند DeepSeek</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "🟢 دستیار فعال شد!\n\n"
+            "سؤالت رو بفرست تا پاسخ بدم.\n\n"
+            "⚡ CYBER GUARD PRO",
+            keyboard
+        )
+        return
+
+    # AI OFF
+    if data == "ai_off":
+
+        context.user_data.pop("ai_chat", None)
+
+        await edit(
+            query,
+            "🔴 دستیار هوشمند غیرفعال شد.",
             back_menu()
         )
         return
@@ -820,6 +947,31 @@ async def callback_router(update, context):
 async def text_router(update, context):
 
     text = update.message.text or ""
+
+    # DEEPSEEK CHAT
+    if context.user_data.get("ai_chat"):
+
+        waiting = await update.message.reply_text(
+            "⏳ در حال دریافت پاسخ از DeepSeek..."
+        )
+
+        answer = await ask_deepseek(
+            update.effective_user.id,
+            text
+        )
+
+        answer = safe(answer)
+
+        # جلوگیری از عبور از محدودیت طول پیام تلگرام
+        if len(answer) > 4000:
+            answer = answer[:4000] + "\n\n... ادامه پاسخ کوتاه شد."
+
+        await waiting.edit_text(
+            answer,
+            parse_mode="HTML"
+        )
+        return
+
     lab = context.user_data.get("lab")
 
     if not lab:
