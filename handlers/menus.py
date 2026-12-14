@@ -1,6 +1,7 @@
 
 import html
 import logging
+import os
 import aiohttp
 
 from config import DEEPSEEK_API_KEY, DEEPSEEK_MODEL
@@ -32,29 +33,52 @@ from core.tools import (
 
 logger = logging.getLogger(__name__)
 
+# ==========================================
+# AI CONFIGURATION
+# ==========================================
+
+DAHL_API_KEY = os.getenv("DAHL_API_KEY", "").strip()
+DAHL_BASE_URL = os.getenv(
+    "DAHL_BASE_URL",
+    "https://inference.dahl.global/v1"
+).strip().rstrip("/")
+
+DAHL_MODEL = os.getenv(
+    "DAHL_MODEL",
+    "MiniMaxAI/MiniMax-M2.7"
+).strip()
+
 # تاریخچه گفت‌وگوی هوش مصنوعی
 ai_history = {}
 
 
 # ==========================================
-# DEEPSEEK AI
+# AI HELPERS
 # ==========================================
 
-async def ask_deepseek(user_id, user_text):
+SYSTEM_PROMPT = (
+    "تو دستیار آموزشی ربات Cyber Guard Pro هستی. "
+    "به زبان فارسی، دقیق و قابل فهم پاسخ بده. "
+    "در زمینه امنیت سایبری فقط آموزش امن، دفاعی و مجاز ارائه کن. "
+    "برای کاربران مبتدی، مفاهیم را مرحله‌به‌مرحله توضیح بده."
+)
 
-    if not DEEPSEEK_API_KEY:
-        return "❌ کلید API دیپسیک تنظیم نشده است."
+
+async def request_ai_api(url, api_key, model, user_id, user_text, provider):
+    """
+    ارسال درخواست به API سازگار با قالب OpenAI.
+    تاریخچه فقط پس از دریافت پاسخ موفق ذخیره می‌شود.
+    """
+
+    if not api_key:
+        return None
 
     history = ai_history.setdefault(user_id, [])
 
     messages = [
         {
             "role": "system",
-            "content": (
-                "تو دستیار آموزشی ربات Cyber Guard Pro هستی. "
-                "به زبان فارسی، دقیق و قابل فهم پاسخ بده. "
-                "در زمینه امنیت سایبری فقط آموزش امن، دفاعی و مجاز ارائه کن."
-            )
+            "content": SYSTEM_PROMPT
         }
     ]
 
@@ -65,22 +89,20 @@ async def ask_deepseek(user_id, user_text):
         "content": user_text
     })
 
-    url = "https://api.deepseek.com/chat/completions"
-
     headers = {
-        "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
 
     payload = {
-        "model": DEEPSEEK_MODEL,
+        "model": model,
         "messages": messages,
         "temperature": 0.7,
         "max_tokens": 1500
     }
 
     try:
-        timeout = aiohttp.ClientTimeout(total=60)
+        timeout = aiohttp.ClientTimeout(total=120)
 
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
@@ -89,19 +111,28 @@ async def ask_deepseek(user_id, user_text):
                 json=payload
             ) as response:
 
-                data = await response.json()
+                try:
+                    result = await response.json(content_type=None)
+                except Exception:
+                    result = {}
 
                 if response.status != 200:
                     logger.error(
-                        "DeepSeek API error: %s",
+                        "%s API returned status %s",
+                        provider,
                         response.status
                     )
-                    return (
-                        "❌ ارتباط با هوش مصنوعی برقرار نشد. "
-                        "تنظیمات API را بررسی کن."
-                    )
+                    return None
 
-                answer = data["choices"][0]["message"]["content"]
+                answer = (
+                    result.get("choices", [{}])[0]
+                    .get("message", {})
+                    .get("content")
+                )
+
+                if not answer or not isinstance(answer, str):
+                    logger.error("%s returned an invalid response", provider)
+                    return None
 
         history.extend([
             {
@@ -119,8 +150,78 @@ async def ask_deepseek(user_id, user_text):
         return answer
 
     except Exception:
-        logger.exception("DeepSeek connection error")
-        return "❌ هنگام دریافت پاسخ از دیپسیک خطایی رخ داد."
+        logger.exception("%s connection error", provider)
+        return None
+
+
+# ==========================================
+# DAHL AI
+# ==========================================
+
+async def ask_dahl(user_id, user_text):
+
+    if not DAHL_API_KEY:
+        return None
+
+    url = f"{DAHL_BASE_URL}/chat/completions"
+
+    return await request_ai_api(
+        url=url,
+        api_key=DAHL_API_KEY,
+        model=DAHL_MODEL,
+        user_id=user_id,
+        user_text=user_text,
+        provider="Dahl"
+    )
+
+
+# ==========================================
+# DEEPSEEK AI
+# ==========================================
+
+async def ask_deepseek(user_id, user_text):
+
+    if not DEEPSEEK_API_KEY:
+        return None
+
+    url = "https://api.deepseek.com/chat/completions"
+
+    return await request_ai_api(
+        url=url,
+        api_key=DEEPSEEK_API_KEY,
+        model=DEEPSEEK_MODEL,
+        user_id=user_id,
+        user_text=user_text,
+        provider="DeepSeek"
+    )
+
+
+# ==========================================
+# AI ROUTER: DAHL + DEEPSEEK
+# ==========================================
+
+async def ask_ai(user_id, user_text):
+
+    # اولویت اول: Dahl
+    if DAHL_API_KEY:
+        answer = await ask_dahl(user_id, user_text)
+
+        if answer:
+            return answer
+
+        logger.warning("Dahl failed; trying DeepSeek fallback.")
+
+    # اولویت دوم: DeepSeek
+    if DEEPSEEK_API_KEY:
+        answer = await ask_deepseek(user_id, user_text)
+
+        if answer:
+            return answer
+
+    return (
+        "❌ در حال حاضر هیچ‌کدام از سرویس‌های هوش مصنوعی پاسخ ندادند.\n\n"
+        "لطفاً تنظیمات API و اعتبار حساب‌ها را بررسی کن و دوباره تلاش کن."
+    )
 
 
 # ==========================================
@@ -132,7 +233,6 @@ QUIZZES = {
     "crypto": {
         "title": "رمزنگاری و امنیت اطلاعات",
         "questions": [
-
             {
                 "question": "هدف اصلی رمزنگاری چیست؟",
                 "options": [
@@ -144,14 +244,12 @@ QUIZZES = {
                 "answer": 1,
                 "explanation": "رمزنگاری برای محافظت از محرمانگی اطلاعات استفاده می‌شود."
             },
-
             {
                 "question": "کدام الگوریتم رمزنگاری متقارن است؟",
                 "options": ["RSA", "AES", "ECC", "DSA"],
                 "answer": 1,
                 "explanation": "AES از یک کلید مشترک برای رمزگذاری و رمزگشایی استفاده می‌کند."
             },
-
             {
                 "question": "Base64 چیست؟",
                 "options": [
@@ -163,7 +261,6 @@ QUIZZES = {
                 "answer": 2,
                 "explanation": "Base64 فقط داده را به قالب متنی تبدیل می‌کند و امنیت رمزنگاری ندارد."
             },
-
             {
                 "question": "ویژگی مهم SHA-256 چیست؟",
                 "options": [
@@ -175,7 +272,6 @@ QUIZZES = {
                 "answer": 0,
                 "explanation": "SHA-256 یک تابع هش است و خروجی آن ۲۵۶ بیت طول دارد."
             },
-
             {
                 "question": "در رمزنگاری نامتقارن از چه چیزی استفاده می‌شود؟",
                 "options": [
@@ -193,7 +289,6 @@ QUIZZES = {
     "reverse": {
         "title": "مهندسی معکوس",
         "questions": [
-
             {
                 "question": "هدف مهندسی معکوس نرم‌افزار چیست؟",
                 "options": [
@@ -205,14 +300,12 @@ QUIZZES = {
                 "answer": 0,
                 "explanation": "مهندسی معکوس به بررسی ساختار و رفتار یک نرم‌افزار کمک می‌کند."
             },
-
             {
                 "question": "فایل اجرایی ویندوز معمولاً چه پسوندی دارد؟",
                 "options": [".jpg", ".mp3", ".exe", ".txt"],
                 "answer": 2,
                 "explanation": "پسوند EXE معمولاً برای فایل‌های اجرایی ویندوز استفاده می‌شود."
             },
-
             {
                 "question": "Disassembler چه کاری انجام می‌دهد؟",
                 "options": [
@@ -224,7 +317,6 @@ QUIZZES = {
                 "answer": 0,
                 "explanation": "Disassembler دستورهای ماشین را به نمایش اسمبلی تبدیل می‌کند."
             },
-
             {
                 "question": "Static Analysis چیست؟",
                 "options": [
@@ -242,7 +334,6 @@ QUIZZES = {
     "forensics": {
         "title": "جرم‌شناسی دیجیتال",
         "questions": [
-
             {
                 "question": "هدف اصلی Digital Forensics چیست؟",
                 "options": [
@@ -254,7 +345,6 @@ QUIZZES = {
                 "answer": 0,
                 "explanation": "جرم‌شناسی دیجیتال برای جمع‌آوری و تحلیل شواهد دیجیتال استفاده می‌شود."
             },
-
             {
                 "question": "Hash در بررسی شواهد چه کاربردی دارد؟",
                 "options": [
@@ -266,7 +356,6 @@ QUIZZES = {
                 "answer": 1,
                 "explanation": "هش می‌تواند برای بررسی تغییر نکردن محتوای فایل استفاده شود."
             },
-
             {
                 "question": "Metadata چیست؟",
                 "options": [
@@ -278,7 +367,6 @@ QUIZZES = {
                 "answer": 0,
                 "explanation": "فراداده شامل اطلاعاتی درباره فایل مانند زمان ایجاد و نوع آن است."
             },
-
             {
                 "question": "Chain of Custody به چه معناست؟",
                 "options": [
@@ -296,14 +384,12 @@ QUIZZES = {
     "network": {
         "title": "امنیت شبکه",
         "questions": [
-
             {
                 "question": "کدام پروتکل اتصال‌گرا است؟",
                 "options": ["UDP", "TCP", "DNS", "ICMP"],
                 "answer": 1,
                 "explanation": "TCP قبل از انتقال داده ارتباط ایجاد می‌کند."
             },
-
             {
                 "question": "DNS چه کاری انجام می‌دهد؟",
                 "options": [
@@ -315,7 +401,6 @@ QUIZZES = {
                 "answer": 0,
                 "explanation": "DNS نام دامنه را به آدرس IP مربوط به آن تبدیل می‌کند."
             },
-
             {
                 "question": "فایروال چه وظیفه‌ای دارد؟",
                 "options": [
@@ -327,14 +412,12 @@ QUIZZES = {
                 "answer": 0,
                 "explanation": "فایروال ترافیک ورودی و خروجی را بر اساس قوانین کنترل می‌کند."
             },
-
             {
                 "question": "پورت پیش‌فرض HTTPS چیست؟",
                 "options": ["21", "22", "80", "443"],
                 "answer": 3,
                 "explanation": "HTTPS به طور پیش‌فرض از پورت 443 استفاده می‌کند."
             },
-
             {
                 "question": "کدام مورد برای مشاهده آدرس IP سیستم استفاده می‌شود؟",
                 "options": ["ipconfig", "mkdir", "del", "copy"],
@@ -428,11 +511,7 @@ async def send_question(query, context):
         "یکی از گزینه‌ها را انتخاب کن."
     )
 
-    await edit(
-        query,
-        text,
-        InlineKeyboardMarkup(keyboard)
-    )
+    await edit(query, text, InlineKeyboardMarkup(keyboard))
 
 
 async def finish_quiz(query, context):
@@ -730,7 +809,10 @@ async def callback_router(update, context):
             return
 
         if question_index != quiz["index"]:
-            await query.answer("این سؤال قبلاً پاسخ داده شده است.", show_alert=True)
+            await query.answer(
+                "این سؤال قبلاً پاسخ داده شده است.",
+                show_alert=True
+            )
             return
 
         topic = quiz["topic"]
@@ -762,11 +844,17 @@ async def callback_router(update, context):
 
         if quiz["index"] >= len(QUIZZES[topic]["questions"]):
             keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton("📊 مشاهده نتیجه", callback_data="quiz_finish")]
+                [InlineKeyboardButton(
+                    "📊 مشاهده نتیجه",
+                    callback_data="quiz_finish"
+                )]
             ])
         else:
             keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton("➡️ سؤال بعدی", callback_data="quiz_next")]
+                [InlineKeyboardButton(
+                    "➡️ سؤال بعدی",
+                    callback_data="quiz_next"
+                )]
             ])
 
         await edit(query, text, keyboard)
@@ -812,7 +900,10 @@ async def callback_router(update, context):
             "sha256": "متن موردنظر برای محاسبه SHA-256 را ارسال کن:",
             "base64": "متن موردنظر برای Base64 را ارسال کن:",
             "logs": "متن لاگ آموزشی را ارسال کن:",
-            "ratelimit": "تعداد درخواست و محدودیت مجاز را با قالب زیر ارسال کن:\nrequests,limit"
+            "ratelimit": (
+                "تعداد درخواست و محدودیت مجاز را با قالب زیر ارسال کن:\n"
+                "requests,limit"
+            )
         }
 
         if lab not in prompts:
@@ -855,7 +946,10 @@ async def callback_router(update, context):
 
         rows = leaderboard(10)
 
-        text = "🏆 <b>جدول برترین کاربران</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        text = (
+            "🏆 <b>جدول برترین کاربران</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+        )
 
         if not rows:
             text += "هنوز کاربری ثبت نشده است."
@@ -887,7 +981,8 @@ async def callback_router(update, context):
             "🎓 آکادمی: مطالعه دوره‌ها\n"
             "🧪 آزمایشگاه: تمرین ابزارهای آموزشی\n"
             "👤 پروفایل: مشاهده امتیاز و سطح\n"
-            "🏆 رتبه‌بندی: مشاهده کاربران برتر\n\n"
+            "🏆 رتبه‌بندی: مشاهده کاربران برتر\n"
+            "🤖 دستیار هوشمند: پرسش و پاسخ آموزشی\n\n"
             "این ربات برای آموزش و دفاع سایبری طراحی شده است.",
             back_menu()
         )
@@ -914,12 +1009,24 @@ async def callback_router(update, context):
             ]
         ])
 
+        providers = []
+
+        if DAHL_API_KEY:
+            providers.append("Dahl")
+
+        if DEEPSEEK_API_KEY:
+            providers.append("DeepSeek")
+
+        provider_text = " + ".join(providers) if providers else "تنظیم نشده"
+
         await edit(
             query,
-            "🤖 <b>دستیار هوشمند DeepSeek</b>\n"
+            "🤖 <b>دستیار هوشمند Cyber Guard Pro</b>\n"
             "━━━━━━━━━━━━━━━━━━\n\n"
             "🟢 دستیار فعال شد!\n\n"
             "سؤالت رو بفرست تا پاسخ بدم.\n\n"
+            f"⚙️ سرویس‌های تنظیم‌شده: {safe(provider_text)}\n"
+            "🔄 اولویت پاسخ‌گویی: Dahl، سپس DeepSeek\n\n"
             "⚡ CYBER GUARD PRO",
             keyboard
         )
@@ -946,16 +1053,19 @@ async def callback_router(update, context):
 
 async def text_router(update, context):
 
-    text = update.message.text or ""
+    if not update.message or not update.message.text:
+        return
 
-    # DEEPSEEK CHAT
+    text = update.message.text
+
+    # AI CHAT
     if context.user_data.get("ai_chat"):
 
         waiting = await update.message.reply_text(
-            "⏳ در حال دریافت پاسخ از DeepSeek..."
+            "⏳ در حال دریافت پاسخ از دستیار هوشمند..."
         )
 
-        answer = await ask_deepseek(
+        answer = await ask_ai(
             update.effective_user.id,
             text
         )
@@ -972,6 +1082,7 @@ async def text_router(update, context):
         )
         return
 
+    # LAB
     lab = context.user_data.get("lab")
 
     if not lab:
@@ -998,18 +1109,27 @@ async def text_router(update, context):
             parts = text.replace(" ", "").split(",")
 
             if len(parts) != 2:
-                raise ValueError("قالب ورودی باید requests,limit باشد.")
+                raise ValueError(
+                    "قالب ورودی باید requests,limit باشد."
+                )
 
             requests_count = int(parts[0])
             limit = int(parts[1])
 
             if not (0 <= requests_count <= 1000000):
-                raise ValueError("تعداد درخواست باید بین صفر تا یک میلیون باشد.")
+                raise ValueError(
+                    "تعداد درخواست باید بین صفر تا یک میلیون باشد."
+                )
 
             if not (1 <= limit <= 1000000):
-                raise ValueError("محدودیت باید بین ۱ تا یک میلیون باشد.")
+                raise ValueError(
+                    "محدودیت باید بین ۱ تا یک میلیون باشد."
+                )
 
-            result = simulate_rate_limit(requests_count, limit)
+            result = simulate_rate_limit(
+                requests_count,
+                limit
+            )
 
         else:
             result = "ابزار ناشناخته است."
